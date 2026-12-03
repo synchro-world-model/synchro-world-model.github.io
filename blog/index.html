@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synchro: a unified video world model</title>
+<script>
+/* Language before first paint: ?lang= in the URL, else the reader's last choice, else English */
+(function () {
+  var l = 'en';
+  try { l = new URLSearchParams(location.search).get('lang') || localStorage.getItem('lang') || 'en'; } catch (e) {}
+  l = l === 'zh' ? 'zh' : 'en';
+  document.documentElement.setAttribute('data-lang', l);
+  document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'en';
+})();
+</script>
+<meta name="description" content="Synchro is a real-time video world model that serves one player, up to four players, or a source video with the same 1.3B weights, by generating one chunk of one view at a time from a memory all views share.">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Synchro: Learning a Unified Video World Model with View-Time Autoregression">
+<meta property="og:description" content="One 1.3B model for single-player, multiplayer and source-video world exploration, in real time.">
+<meta property="og:image" content="assets/media/i0039.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cg fill='%233c4043'%3E%3Ccircle cx='5' cy='5' r='2.4'/%3E%3Ccircle cx='13' cy='5' r='2.4'/%3E%3Ccircle cx='21' cy='5' r='2.4'/%3E%3Ccircle cx='5' cy='13' r='2.4'/%3E%3Ccircle cx='13' cy='13' r='2.4'/%3E%3Ccircle cx='5' cy='21' r='2.4'/%3E%3C/g%3E%3Ccircle cx='21' cy='13' r='3' fill='%231a73e8'/%3E%3Cg fill='%23dadce0'%3E%3Ccircle cx='13' cy='21' r='2.4'/%3E%3Ccircle cx='21' cy='21' r='2.4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://videos.zunwang.org" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,400..700;1,400&display=swap">
+<link rel="stylesheet" href="assets/css/post.css">
+</head>
+<body data-title-en="Synchro: a unified video world model" data-title-zh="Synchro：统一的视频世界模型">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#main">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><g fill="#3c4043"><circle cx="5" cy="5" r="2.4"/><circle cx="13" cy="5" r="2.4"/><circle cx="21" cy="5" r="2.4"/><circle cx="5" cy="13" r="2.4"/><circle cx="13" cy="13" r="2.4"/><circle cx="5" cy="21" r="2.4"/></g><circle cx="21" cy="13" r="3" fill="#1a73e8"/><g fill="#dadce0"><circle cx="13" cy="21" r="2.4"/><circle cx="21" cy="21" r="2.4"/></g></svg>Synchro
+    </a>
+    <nav class="nav" id="site-nav" aria-label="Primary">
+      <a href="#method"><span data-l="en">Method</span><span data-l="zh">方法</span></a>
+      <a href="#multiplayer"><span data-l="en">Results</span><span data-l="zh">结果</span></a>
+      <a href="#apps"><span data-l="en">Applications</span><span data-l="zh">应用</span></a>
+      <a href="../"><span data-l="en">Gallery</span><span data-l="zh">视频主页</span></a>
+      <a class="nav-cta" href="#citation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h4v4H7zM13 7h4v4h-4zM9 11c0 3-1 5-3 6M15 11c0 3-1 5-3 6"/></svg><span data-l="en">Cite</span><span data-l="zh">引用</span></a>
+    </nav>
+    <button type="button" class="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="site-nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </div>
+</header>
+
+<main id="main">
+<article class="ar-page">
+
+  <header class="ar-head">
+    <div class="ar-crumb">
+      <a class="crumb-back" href="../"><span data-l="en">← Synchro gallery</span><span data-l="zh">← Synchro 视频主页</span></a>
+      <div class="lang-switch" role="group" aria-label="Language / 语言">
+        <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-set-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+    <h1><span data-l="en">Synchro: learning a unified video world model with view-time autoregression</span><span data-l="zh">Synchro：<wbr>用视角-时间自回归<wbr>学习统一的<wbr>视频世界模型</span></h1>
+    <p class="ar-standfirst" data-l="en">Synchro serves one player, up to four players, or a source video with the same 1.3B weights. It generates one second of one view at a time from a memory that all views share, runs four synchronized views in real time, and keeps 60-second rollouts consistent after training on clips of at most 20 seconds.</p>
+    <p class="ar-standfirst" data-l="zh">Synchro 用同一套 13 亿参数的权重，服务一个玩家、最多四个玩家，或一段源视频。它每次只生成一个视角的一秒视频，条件是所有视角共享的一份记忆；能实时生成四个同步的视角；只用最长 20 秒的片段训练，就能生成一致的 60 秒长视频。</p>
+    <div class="ar-meta">
+      <div><span class="k"><span data-l="en">Date</span><span data-l="zh">日期</span></span><time class="v" datetime="2026-12-03"><span data-l="en">Dec 3, 2026</span><span data-l="zh">2026 年 12 月 3 日</span></time></div>
+    </div>
+    <div class="ar-paper">
+      <div class="ar-paper-k"><span data-l="en">Authors</span><span data-l="zh">作者</span></div>
+      <div class="ar-authors">
+        <a href="https://zunwang1.github.io/" target="_blank" rel="noopener">Zun Wang</a><sup>1,2*†</sup>,
+        <a href="https://yiconghong.github.io/" target="_blank" rel="noopener">Yicong Hong</a><sup>3*</sup>,
+        <a href="https://chongjiange.github.io/" target="_blank" rel="noopener">Chongjian Ge</a><sup>2</sup>,
+        <a href="https://jialuli-luka.github.io/" target="_blank" rel="noopener">Jialu Li</a><sup>2</sup>,
+        <a href="https://sihuiji.github.io/" target="_blank" rel="noopener">Sihui Ji</a><sup>2</sup>,
+        <a href="https://owenh-unc.github.io/" target="_blank" rel="noopener">Yidong Huang</a><sup>1,2</sup>,
+        <a href="https://airsplay.github.io/" target="_blank" rel="noopener">Hao Tan</a><sup>2</sup>,
+        <a href="https://yzhou359.github.io/" target="_blank" rel="noopener">Yang Zhou</a><sup>2</sup>,
+        <a href="https://www.cs.unc.edu/~mbansal/" target="_blank" rel="noopener">Mohit Bansal</a><sup>1</sup>
+      </div>
+      <div class="ar-affil">
+        <span><sup>1</sup>UNC Chapel Hill</span>
+        <span><sup>2</sup>Adobe Research</span>
+        <span><sup>3</sup>Roblox</span>
+        <span><sup>*</sup><span data-l="en">Equal contribution</span><span data-l="zh">共同第一作者</span></span>
+        <span><sup>†</sup><span data-l="en">Project lead</span><span data-l="zh">项目负责人</span></span>
+      </div>
+      <div class="ar-actions">
+        <a class="pill-btn" href="https://arxiv.org/abs/2612.04228" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span data-l="en">Paper · arXiv</span><span data-l="zh">论文 · arXiv</span></a>
+        <a class="pill-btn" href="../"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg><span data-l="en">Videos</span><span data-l="zh">视频</span></a>
+        <a class="pill-btn" href="#citation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h4v4H7zM13 7h4v4h-4zM9 11c0 3-1 5-3 6M15 11c0 3-1 5-3 6"/></svg><span data-l="en">Cite</span><span data-l="zh">引用</span></a>
+      </div>
+    </div>
+  </header>
+
+  <aside class="ar-toc" aria-label="Contents"><h3><span data-l="en">Contents</span><span data-l="zh">目录</span></h3><ol></ol></aside>
+
+  <div class="ar-main prose">
+
+    <!-- Lead animation: TokenField (assets/js/tokenfield.js) + this page's scene script (assets/js/synchro-lead.js) -->
+    <div class="tf" id="lead" role="img" aria-label="Animation in eight chapters: the word Synchro forms out of noise; dots form a grid of four views by twelve seconds; lockstep generation fills a whole column at once; view-time generation fills one cell at a time, reading the cells already made; four small grids show single-player, multiplayer, source-video and reshooting orders; one chunk reads a fixed set of frames plus 24 selected frames; a two-view teacher scores random pairs of four views; and a chart shows that, distilled on two views and run with four, view-time generation keeps 64 percent of its cross-view memory against 27 percent for lockstep."></div>
+    <p class="lead-cap" data-l="en"><b>Figure 1.</b> Synchro in eight chapters; select a chapter to jump to it. Grid sizes follow the paper (a root and one-second chunks per view, four views, K = 24 selected frames), and the last chapter plots its player-extrapolation results. Which memory frames are selected in chapter 6 is schematic.</p>
+    <p class="lead-cap" data-l="zh"><b>图 1.</b> 用八章讲 Synchro，点击章节可直接跳转。网格尺寸与论文一致（每个视角一个根帧加若干一秒的块，四个视角，选 24 帧），最后一章画的是论文里的玩家数外推结果。第 6 章具体选中哪些记忆帧是示意。</p>
+
+    <div class="callout key tldr">
+      <div class="callout-label"><span data-l="en">In short</span><span data-l="zh">要点</span></div>
+      <div class="tldr-grid">
+        <div><b><span data-l="en">One 1.3B model</span><span data-l="zh">一个 13 亿参数的模型</span></b><span data-l="en">The same weights handle single-player, multiplayer and source-video exploration.</span><span data-l="zh">同一套权重，同时用于单人、多人和基于源视频的探索。</span></div>
+        <div><b><span data-l="en">Four players in real time</span><span data-l="zh">四人实时</span></b><span data-l="en">Four synchronized views at about 16 FPS each, 63 FPS in total, on two B200 GPUs.</span><span data-l="zh">两张 B200 上，四个同步视角各约 16 FPS，总计 63 FPS。</span></div>
+        <div><b><span data-l="en">Strong emergent extrapolation</span><span data-l="zh">涌现的长时外推</span></b><span data-l="en">Trained on clips of at most 20 seconds, it sustains consistent 60-second single-view rollouts, three times longer.</span><span data-l="zh">只用最长 20 秒的片段训练，单视角就能生成一致的 60 秒视频，长度是训练片段的三倍。</span></div>
+        <div><b><span data-l="en">Consistent memory</span><span data-l="zh">一致的记忆</span></b><span data-l="en">First or second on every static-memory metric of WorldMemBench, with about half the rotation error of the next best model (0.224 vs. 0.417).</span><span data-l="zh">WorldMemBench 的每项静态记忆指标都排第一或第二；旋转误差 0.224，约为第二名（0.417）的一半。</span></div>
+      </div>
+    </div>
+
+    <p data-l="en">Video world models let you steer a camera through a generated scene. This page follows the paper: the formulation that puts every setting on one grid of views and times, the sparse memory and the training recipe that make it run in real time, the data that make it work in open domains, and what the same weights can then do.</p>
+    <p data-l="zh">视频世界模型让你在生成的场景里自由操控相机。这一页按论文的顺序展开：先是把所有设定放到同一张视角 × 时间网格上的建模方式，然后是让它实时运行的稀疏记忆和训练方法，让它在开放场景中可用的数据，最后是同一套权重能做到的事。</p>
+
+    <!-- ============================================================ -->
+    <h2 id="problem" data-toc="The problem" data-toc-zh="问题"><span data-l="en">Three settings that are one problem</span><span data-l="zh">三种设定，其实是同一个问题</span></h2>
+    <p data-l="en">Interactive video world models have grown along three lines. A single player explores with long-term memory. Several players share one world and must see the same events at the same time. Or new camera paths are generated around a given video. Each line comes with its own architecture and training pipeline.</p>
+    <p data-l="zh">交互式视频世界模型沿着三条路线发展：单个玩家带着长期记忆探索；多个玩家共处一个世界，必须在同一时刻看到同样的事件；或者围绕一段给定的视频生成新的相机路径。每条路线都有各自的架构和训练流程。</p>
+    <p data-l="en">Underneath, they share one problem: context. A new frame has to agree with everything already observed, in its own view and in the others, a second ago and twenty seconds ago. The settings differ only in which observations are given and which ones come next.</p>
+    <p data-l="zh">它们底下其实是同一个问题：上下文。新生成的一帧必须与已经观察到的一切保持一致，无论来自自己的视角还是其他视角，无论是一秒前还是二十秒前。不同设定的区别只在于哪些观测是给定的、接下来生成哪些。</p>
+    <p data-l="en">The usual way to make several views is lockstep generation: denoise all views of the next moment together, conditioned on earlier moments. The views then have to agree with each other while none of them exists yet, and no view can look at another view’s frame of the same moment.</p>
+    <p data-l="zh">生成多个视角的常见做法是 lockstep：以之前的时刻为条件，把下一时刻的所有视角一起去噪。这样一来，各视角必须在都还没生成时就彼此一致，而且没有哪个视角能参考其他视角在同一时刻的画面。</p>
+
+    <!-- ============================================================ -->
+    <h2 id="method" data-toc="View-time AR" data-toc-zh="视角-时间自回归"><span data-l="en">One chunk of one view at a time</span><span data-l="zh">每次只生成一个视角的一个块</span></h2>
+    <p data-l="en">Synchro builds on a latent video diffusion transformer whose VAE turns four video frames into one latent frame. Each view begins with a root, the latent of the observer’s first image, followed by chunks of four latent frames: one second of video at 16 FPS. A 20-second view is a root and 20 chunks. All views run on one clock, so chunks with the same index show the same moment from different cameras.</p>
+    <p data-l="zh">Synchro 建立在一个潜空间视频扩散 Transformer 上，它的 VAE 把四帧视频压成一个潜帧。每个视角从一个根帧开始，也就是观察者初始图像的潜帧，之后是若干由四个潜帧组成的块，每块对应 16 FPS 下的一秒视频。一个 20 秒的视角就是一个根帧加 20 个块。所有视角共用一个时钟，序号相同的块就是不同相机在同一时刻看到的画面。</p>
+    <p data-l="en">Instead of advancing all views together, Synchro factorizes generation over this grid of views and times. Each step generates one chunk of one view, conditioned on a shared memory that holds every root and every chunk produced so far, by any view. A generation order σ visits every cell once; its only constraint is that each view’s chunks come in time order.</p>
+    <p data-l="zh">Synchro 不让所有视角一起前进，而是把生成过程分解到这张视角 × 时间的网格上：每一步只生成一个视角的一个块，条件是一份共享记忆，里面有所有根帧，以及到目前为止任何视角生成过的所有块。生成顺序 σ 把每个格子恰好访问一次，唯一的约束是每个视角内部的块按时间先后生成。</p>
+
+    <div class="eq" role="math" aria-label="p of all chunks equals the product over steps k of p theta of chunk sigma k given memory M k, cameras c and prompt y" tabindex="0"><i>p</i>({<b>x</b><sub><i>v</i>,<i>m</i></sub>})<span class="op">=</span><span class="big">∏</span><sub><i>k</i>=1</sub><sup><i>NM</i></sup> <i>p</i><sub>θ</sub>(<b>x</b><sub>σ<sub><i>k</i></sub></sub><span class="op">|</span>𝓜<sub><i>k</i></sub>, <b>c</b>, <b>y</b>),&nbsp;&nbsp;&nbsp;𝓜<sub><i>k</i></sub><span class="op">=</span>{<b>r</b><sub><i>v</i></sub>} ∪ {<b>x</b><sub>σ<sub><i>j</i></sub></sub>}<sub><i>j</i>&lt;<i>k</i></sub></div>
+    <p class="eq-gloss" data-l="en">𝓜<sub>k</sub> is the shared memory before step <i>k</i>: the roots <b>r</b> of all views and every chunk made so far. <b>c</b> are the cameras and <b>y</b> the text prompt.</p>
+    <p class="eq-gloss" data-l="zh">𝓜<sub>k</sub> 是第 <i>k</i> 步之前的共享记忆：所有视角的根帧 <b>r</b>，以及目前生成过的所有块。<b>c</b> 是相机轨迹，<b>y</b> 是文本提示。</p>
+
+    <figure class="orders" id="orders">
+      <div class="fig-top">
+        <div class="seg" role="tablist" aria-label="Generation order">
+          <button type="button" role="tab" data-mode="lockstep" aria-selected="false"><span data-l="en">Lockstep</span><span data-l="zh">Lockstep</span></button>
+          <button type="button" role="tab" data-mode="single" aria-selected="false"><span data-l="en">One player</span><span data-l="zh">单人</span></button>
+          <button type="button" role="tab" data-mode="multi" aria-selected="true"><span data-l="en">Players</span><span data-l="zh">多人</span></button>
+          <button type="button" role="tab" data-mode="source" aria-selected="false"><span data-l="en">Source video</span><span data-l="zh">源视频</span></button>
+          <button type="button" role="tab" data-mode="reshoot" aria-selected="false"><span data-l="en">Reshooting</span><span data-l="zh">重拍</span></button>
+          <button type="button" role="tab" data-mode="any" aria-selected="false"><span data-l="en">Any order</span><span data-l="zh">任意顺序</span></button>
+        </div>
+      </div>
+      <div class="chart vt-grid" id="orders-grid" role="img" aria-label="A grid of four views by six seconds whose cells fill in the selected generation order, with step numbers."></div>
+      <div class="legend">
+        <span><i class="lg lg-given"></i><span data-l="en">Given</span><span data-l="zh">给定</span></span>
+        <span><i class="lg lg-mem"></i><span data-l="en">Generated</span><span data-l="zh">已生成</span></span>
+        <span><i class="lg lg-read"></i><span data-l="en">Readable now</span><span data-l="zh">当前可读</span></span>
+        <span><i class="lg lg-now"></i><span data-l="en">Being generated</span><span data-l="zh">正在生成</span></span>
+        <button type="button" class="chip-link small" data-toggle="orders">Pause</button>
+      </div>
+      <div class="readout" aria-live="polite"><b class="ro-k"></b><span class="ro-v"></span></div>
+      <figcaption><span data-l="en"><b>Figure 2.</b> Settings as generation orders over one grid of four views and six seconds. Numbers give the step at which each cell is generated; light blue marks what the current step can read. Lockstep reads only earlier seconds. Every view-time order reads all cells generated so far, including other views of the same second.</span><span data-l="zh"><b>图 2.</b> 各种设定都是同一张网格（四个视角 × 六秒）上的生成顺序。数字表示每个格子在第几步生成；浅蓝色是当前这一步能读到的内容。Lockstep 只能读更早的秒；视角-时间的任何顺序都能读到目前已生成的所有格子，包括同一秒的其他视角。</span></figcaption>
+    </figure>
+
+    <div class="callout key">
+      <div class="callout-label"><span data-l="en">Key idea</span><span data-l="zh">核心想法</span></div>
+      <p data-l="en">Once one view of a moment exists, it becomes a concrete reference for the others. Synchronization and long-term consistency then reduce to the same thing: agreeing with observations that already exist. Each step still produces a single-view chunk, so the model keeps the causal structure of a pretrained video model; extra views only add context.</p>
+      <p data-l="zh">某一时刻只要有了一个视角，它就成了其他视角的具体参照。于是跨视角同步和长期一致变成了同一件事：与已经存在的观测保持一致。每一步生成的仍是单视角的块，因此模型保留了预训练视频模型的因果结构，多出来的视角只是增加了上下文。</p>
+    </div>
+
+    <p data-l="en">Every setting is then an order. With one view, this is ordinary temporal autoregression. Multiple players take turns, one chunk each per second. A source video is cached first as a complete view; the other views then take turns, or are reshot one full view after another. In the most general case each step picks any view, so the order is any interleaving of the views.</p>
+    <p data-l="zh">这样一来，每种设定都只是一种顺序。只有一个视角时，就是普通的时间自回归。多个玩家轮流生成，每秒每人一个块。源视频先作为一个完整视角缓存起来，其他视角再轮流生成，或者一个完整视角接一个地重拍。最一般的情况下，每一步可以挑任意一个视角，生成顺序就是各视角的任意交错。</p>
+
+    <h3><span data-l="en">What changes in the network</span><span data-l="zh">网络里改了什么</span></h3>
+    <p data-l="en">Synchro starts from Wan2.1-1.3B, 30 blocks of 12 heads, adapted to image-to-video by keeping the root latent clean. Each block keeps its timestep AdaLN, text cross-attention and feed-forward layers. Only self-attention changes, and it now spans the tokens of all views. Rotary embeddings use each frame’s time within its own view, so frames of different views at the same moment share one temporal position.</p>
+    <p data-l="zh">Synchro 从 Wan2.1-1.3B 出发（30 个块，每块 12 个注意力头），通过保持根帧潜变量不加噪，把它改成图生视频模型。每个块保留时间步 AdaLN、文本交叉注意力和前馈层，只改自注意力，让它覆盖所有视角的 token。旋转位置编码用每一帧在自己视角内的时间，所以不同视角在同一时刻的帧共享同一个时间位置。</p>
+
+    <div class="ops">
+      <div class="op">
+        <div class="op-tag"><span data-l="en">Which stream</span><span data-l="zh">哪条视频流</span></div>
+        <h4><span data-l="en">View embedding</span><span data-l="zh">视角嵌入</span></h4>
+        <p data-l="en">One of four learned embeddings, zero-initialized and assigned at random in each sample, so none is tied to a fixed view or order.</p>
+        <p data-l="zh">四个可学习嵌入之一，零初始化，每个样本随机分配，因此不会和固定的视角或顺序绑定。</p>
+      </div>
+      <div class="op">
+        <div class="op-tag"><span data-l="en">Where, globally</span><span data-l="zh">全局位置</span></div>
+        <h4><span data-l="en">Global-anchored camera</span><span data-l="zh">全局锚定相机</span></h4>
+        <p data-l="en">Cameras relative to the first frame of view 1, as Plücker rays, added to queries and keys before QK normalization. Every cached key keeps its pose in shared coordinates.</p>
+        <p data-l="zh">相机以视角 1 的第一帧为基准，表示成 Plücker 射线，在 QK 归一化之前加到 query 和 key 上。每个缓存的 key 都带着它在共享坐标系里的位姿。</p>
+      </div>
+      <div class="op">
+        <div class="op-tag"><span data-l="en">How it moves</span><span data-l="zh">如何运动</span></div>
+        <h4><span data-l="en">Frame-relative camera</span><span data-l="zh">帧间相对相机</span></h4>
+        <p data-l="en">Motion relative to the previous latent frame of the same view scales and shifts the attention output. Both adapters start at zero, so training begins from the pretrained model.</p>
+        <p data-l="zh">相对同一视角上一个潜帧的运动，对注意力输出做缩放和平移。两个相机适配器都从零初始化，训练从预训练模型原样起步。</p>
+      </div>
+    </div>
+
+    <details class="fold">
+      <summary><span data-l="en">Why one camera branch is enough</span><span data-l="zh">为什么一个相机分支就够了</span></summary>
+      <p data-l="en">Many recent world models add a separate camera-attention branch. Synchro injects cameras into the shared attention instead, which avoids a second attention pass over the view-time sequence. With five-second two-view teachers on identical batches, it reaches the same training loss as a dual-branch design with projective positional encoding (0.0693 against 0.0694) at 380 instead of 656 TFLOPs per denoising forward, and takes 206.6 instead of 336.6 seconds per rollout on one A100.</p>
+      <p data-l="zh">近来很多世界模型会单独加一个相机注意力分支。Synchro 把相机直接注入共享的注意力，省掉了对视角-时间序列的第二遍注意力。用五秒的双视角教师模型、在相同的数据批次上比较，它和使用投影位置编码的双分支设计达到同样的训练损失（0.0693 对 0.0694），但每次去噪前向只要 380 TFLOPs，而不是 656；在一张 A100 上每次生成用时 206.6 秒，而不是 336.6 秒。</p>
+    </details>
+
+    <!-- ============================================================ -->
+    <h2 id="memory" data-toc="Sparse memory" data-toc-zh="稀疏记忆"><span data-l="en">A memory that grows, read sparsely</span><span data-l="zh">不断增长的记忆，稀疏地读</span></h2>
+    <p data-l="en">The shared memory grows with the number of views times the rollout length. With four views it gains 16 latent frames of 920 tokens every second and holds about 300K tokens after 20 seconds. A new chunk, however, needs only a few of those frames.</p>
+    <p data-l="zh">共享记忆随视角数乘以生成时长增长。四个视角时，它每秒增加 16 个潜帧、每帧 920 个 token，20 秒后约有 30 万个 token。但一个新块其实只需要其中很少的几帧。</p>
+    <p data-l="en">Some frames are set by the chunk’s place in the grid. It always reads the roots of all views, which act as stable appearance references, the chunks other views have already generated for the same second, and its own previous chunk. Others depend on where the camera looks. For those, a small learned selector picks the K = 24 memory frames it ranks highest, from any view and any time, including later seconds of views generated earlier, which lockstep generation can never see.</p>
+    <p data-l="zh">有些帧由这个块在网格中的位置决定：它总是读取所有视角的根帧（作为稳定的外观参照）、其他视角在同一秒已经生成的块，以及自己的上一个块。另一些帧取决于相机看向哪里：对这部分，一个小的可学习选择器从任意视角、任意时间里挑出它评分最高的 K = 24 个记忆帧，甚至包括更早生成的视角里更晚的秒，这是 lockstep 生成永远看不到的。</p>
+
+    <figure id="reads-fig">
+      <div class="chart vt-grid" id="reads" role="img" aria-label="Four rows of twenty one-second chunks, each with four latent frames. For the current chunk, the roots, the same second of earlier views and its own previous chunk are marked as fixed, and 24 frames elsewhere in the memory are marked as selected."></div>
+      <div class="legend">
+        <span><i class="lg" style="background:#202124"></i><span data-l="en">Current chunk</span><span data-l="zh">当前块</span></span>
+        <span><i class="lg lg-read"></i><span data-l="en">Fixed set</span><span data-l="zh">固定读取</span></span>
+        <span><i class="lg lg-now"></i><span data-l="en">Selected (K = 24)</span><span data-l="zh">选中（K = 24）</span></span>
+        <span><i class="lg lg-mem"></i><span data-l="en">Other memory</span><span data-l="zh">其他记忆</span></span>
+        <button type="button" class="chip-link small" data-toggle="reads">Pause</button>
+      </div>
+      <div class="readout" aria-live="polite"><b class="ro-k"></b><span class="ro-v"></span></div>
+      <figcaption><span data-l="en"><b>Figure 3.</b> What one chunk reads, in a four-view, 20-second rollout where players take turns. Each chunk holds four latent frames; select any cell to make it the current chunk. The fixed set follows the paper. The selected frames are schematic, chosen here as the frames whose camera heading is closest to the current one.</span><span data-l="zh"><b>图 3.</b> 在四个视角、20 秒、玩家轮流生成的过程中，一个块会读哪些帧。每个块包含四个潜帧；点击任意格子，可以把它设为当前块。固定读取的部分与论文一致；选中的帧是示意，这里取的是相机朝向与当前块最接近的帧。</span></figcaption>
+    </figure>
+
+    <p data-l="en">The selector reuses each block’s own attention. It average-pools queries and keys over 3 × 4 token cells, maps them with new projections initialized to the identity, and scores each memory frame by the softmax attention mass that the query frame assigns to it. Routing is computed once per chunk and reused across its denoising steps. Every fourth block keeps dense attention, so 22 of the 30 blocks are sparse.</p>
+    <p data-l="zh">选择器复用每个块自己的注意力：在 3 × 4 的 token 单元上对 query 和 key 做平均池化，用新加的、初始化为单位阵的投影映射，再按当前帧分给每个记忆帧的 softmax 注意力质量打分。路由每个块只算一次，在所有去噪步之间复用。每四个块中保留一个稠密注意力块，所以 30 个块里有 22 个是稀疏的。</p>
+
+    <figure>
+      <div class="two-up">
+        <div>
+          <div class="panel-title"><span data-l="en">Speedup over full attention</span><span data-l="zh">相对全注意力的加速</span> <span class="panel-sub"><span data-l="en">four views</span><span data-l="zh">四个视角</span></span></div>
+          <div class="chart" data-chart="speed" role="img" aria-label="End-to-end speedup of sparse over full attention for four views: 1.17 times at 10 seconds, 1.56 times at 20 seconds, 1.86 times at 30 seconds."></div>
+        </div>
+        <div>
+          <div class="panel-title"><span data-l="en">Top-24 frame recall</span><span data-l="zh">top-24 帧召回率</span> <span class="panel-sub"><span data-l="en">at 20 s</span><span data-l="zh">20 秒时</span></span></div>
+          <div class="chart" data-chart="recall" role="img" aria-label="Share of an oracle's top 24 frames that each selector also picks at 20 seconds: Synchro's selector 94 percent, a DeepSeek-style indexer 85 percent, Wonder-style retrieval 82 percent."></div>
+        </div>
+      </div>
+      <figcaption><span data-l="en"><b>Figure 4.</b> Left: end-to-end speedup of sparse over full attention with four views, by rollout length. The attention alone is 5 to 15 times faster; the feed-forward layers and cross-attention are unchanged. Right: the share of an oracle’s top-24 frames, ranked by true attention mass, that each selector also picks.</span><span data-l="zh"><b>图 4.</b> 左：四个视角时，稀疏注意力相对全注意力的端到端加速，随生成时长变化。注意力本身快 5 到 15 倍，但前馈层和交叉注意力没有变。右：按真实注意力质量排出的 top-24 帧中，各选择器也选中了多大比例。</span></figcaption>
+    </figure>
+
+    <div class="callout key">
+      <div class="callout-label"><span data-l="en">Finding</span><span data-l="zh">结论</span></div>
+      <p data-l="en">For four 20-second views, sparse memory stays close to full attention (16.43 against 16.66 dB on revisits) at 1.56× the speed. A sliding window over the 24 most recent frames is as fast, but without retrieval its memory falls to 13.94 dB.</p>
+      <p data-l="zh">四个 20 秒的视角下，稀疏记忆的效果接近全注意力（重访 PSNR 16.43 对 16.66 dB），速度是它的 1.56 倍。只看最近 24 帧的滑动窗口一样快，但没有检索，记忆降到 13.94 dB。</p>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th><span data-l="en">Memory</span><span data-l="zh">记忆方式</span></th><th class="num">Sync ↑</th><th class="num">PSNR ↑</th><th class="num">LPIPS ↓</th><th class="num"><span data-l="en">Cross ↑</span><span data-l="zh">跨视角 ↑</span></th><th class="num"><span data-l="en">Time (s)</span><span data-l="zh">用时（秒）</span></th><th class="num"><span data-l="en">Speedup</span><span data-l="zh">加速</span></th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span data-l="en">Full attention</span><span data-l="zh">全注意力</span></td><td class="num best">39.8</td><td class="num best">16.66</td><td class="num best">0.278</td><td class="num best">35.1</td><td class="num">52.85</td><td class="num">1.00×</td></tr>
+          <tr><td><span data-l="en">Sliding window</span><span data-l="zh">滑动窗口</span></td><td class="num">37.3</td><td class="num">13.94</td><td class="num">0.390</td><td class="num">29.7</td><td class="num">32.97</td><td class="num">1.60×</td></tr>
+          <tr class="ours"><td><span data-l="en">Sparse view-time (ours)</span><span data-l="zh">稀疏视角-时间（本文）</span></td><td class="num">38.8</td><td class="num">16.43</td><td class="num">0.290</td><td class="num">34.5</td><td class="num">33.82</td><td class="num">1.56×</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-cap" data-l="en"><b>Table 1.</b> Four views of 20 seconds. Sync and Cross count geometry-checked matched pixels (×10³) between views at the same time and across views and time; PSNR and LPIPS compare frames at the same pose before and after the view leaves it. Time is the whole rollout on one B200.</p>
+    <p class="table-cap" data-l="zh"><b>表 1.</b> 四个视角，各 20 秒。Sync 和跨视角两列是经过几何校验的匹配像素数（×10³），分别在同一时刻的视角之间、以及跨视角跨时间统计；PSNR 和 LPIPS 比较相机离开某个位姿前后、在同一位姿下的帧。用时为一张 B200 上完整生成一次的时间。</p>
+
+    <details class="fold" style="margin-top: 24px">
+      <summary><span data-l="en">How the selector is trained, and how many frames to pick</span><span data-l="zh">选择器怎么训练，选多少帧</span></summary>
+      <p data-l="en">The selector is first trained with the generator frozen, to predict the generator’s dense attention distribution over memory frames with a KL objective. Then generator and selector train together with sparse attention, with K drawn from 24, 48 or dense at each step. At inference, memory improves markedly from K = 6 to K = 24 and changes little beyond it, while each doubling of K adds time. With a compact memory layout, the sparse model needs about 4% more GPU memory than dense attention (96.8 against 93.4 GiB at the peak for four 30-second views).</p>
+      <p data-l="zh">选择器先在生成器冻结的情况下训练，用 KL 目标去预测生成器在记忆帧上的稠密注意力分布；之后生成器和选择器在稀疏注意力下一起训练，每一步的 K 从 24、48 和稠密中随机选。推理时，K 从 6 增加到 24 记忆明显变好，再往上变化不大，而 K 每翻一倍都会增加用时。采用紧凑的记忆布局后，稀疏模型比稠密注意力只多用约 4% 的显存（四个 30 秒视角的峰值为 96.8 对 93.4 GiB）。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>K</th><th class="num"><span data-l="en">Rotation PSNR</span><span data-l="zh">旋转 PSNR</span></th><th class="num">Sync</th><th class="num"><span data-l="en">Memory PSNR</span><span data-l="zh">记忆 PSNR</span></th><th class="num"><span data-l="en">Cross</span><span data-l="zh">跨视角</span></th><th class="num"><span data-l="en">Time (s)</span><span data-l="zh">用时（秒）</span></th></tr></thead>
+          <tbody>
+            <tr><td>6</td><td class="num">15.60</td><td class="num">43.0</td><td class="num">17.86</td><td class="num">46.3</td><td class="num">30.45</td></tr>
+            <tr><td>12</td><td class="num">16.11</td><td class="num">43.8</td><td class="num">18.23</td><td class="num">47.5</td><td class="num">31.43</td></tr>
+            <tr class="ours"><td>24</td><td class="num">16.32</td><td class="num">44.8</td><td class="num">18.30</td><td class="num">49.2</td><td class="num">33.82</td></tr>
+            <tr><td>48</td><td class="num">16.23</td><td class="num">45.3</td><td class="num">18.50</td><td class="num">49.3</td><td class="num">37.97</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-cap" data-l="en">The final model with K changed only at inference: a single-view double rotation, and four 20-second views on one B200.</p>
+      <p class="table-cap" data-l="zh">最终模型，只在推理时改变 K：单视角转两圈，以及一张 B200 上的四个 20 秒视角。</p>
+    </details>
+
+    <!-- ============================================================ -->
+    <h2 id="training" data-toc="Training" data-toc-zh="训练"><span data-l="en">Taught on two views, run with four</span><span data-l="zh">用两个视角教，用四个视角跑</span></h2>
+    <p data-l="en">Training all four views jointly would make every stage harder and costlier, and the synchronized data cover four views far less densely than two. Synchro therefore trains on at most two views in every stage before distillation. Only the final student rolls out four.</p>
+    <p data-l="zh">四个视角一起训练会让每个阶段都更难、更贵，而且同步数据覆盖四个视角的程度远不如两个视角。因此 Synchro 在蒸馏之前的每个阶段最多只用两个视角，只有最后的学生模型才生成四个视角。</p>
+
+    <div class="ops two">
+      <div class="op">
+        <div class="op-tag"><span data-l="en">Stage 1</span><span data-l="zh">阶段 1</span></div>
+        <h4><span data-l="en">Bidirectional two-view model</span><span data-l="zh">双向双视角模型</span></h4>
+        <p data-l="en">Fine-tunes the backbone with flow matching on pairs of synchronized views, mixed with single views. It later serves as the teacher.</p>
+        <p data-l="zh">用 flow matching 在成对的同步视角上微调骨干网络，并混入单视角数据。它之后担任教师模型。</p>
+      </div>
+      <div class="op">
+        <div class="op-tag"><span data-l="en">Stage 2</span><span data-l="zh">阶段 2</span></div>
+        <h4><span data-l="en">View-time autoregressive</span><span data-l="zh">视角-时间自回归</span></h4>
+        <p data-l="en">Diffusion forcing over the grid, with noise non-decreasing along an order drawn at random per sample. A flow-map objective makes it sample well in few steps.</p>
+        <p data-l="zh">在网格上做 diffusion forcing，噪声沿每个样本随机抽取的生成顺序单调不减。flow map 目标让它少步数采样也能有好效果。</p>
+      </div>
+      <div class="op">
+        <div class="op-tag"><span data-l="en">Stage 3</span><span data-l="zh">阶段 3</span></div>
+        <h4><span data-l="en">Sparse attention</span><span data-l="zh">稀疏注意力</span></h4>
+        <p data-l="en">Adds the frame selectors, trains them against dense attention with the generator frozen, then trains both with K drawn from 24, 48 or dense.</p>
+        <p data-l="zh">加入帧选择器，先冻结生成器、让选择器拟合稠密注意力，再以 24、48 或稠密中随机抽取的 K 联合训练。</p>
+      </div>
+      <div class="op hl">
+        <div class="op-tag"><span data-l="en">Stage 4</span><span data-l="zh">阶段 4</span></div>
+        <h4><span data-l="en">Marginal DMD</span><span data-l="zh">边缘分布匹配蒸馏</span></h4>
+        <p data-l="en">The student rolls out up to four views; in each update, the two-view teacher scores one random pair of them.</p>
+        <p data-l="zh">学生模型生成最多四个视角；每次更新，双视角教师从中随机挑一对来打分。</p>
+      </div>
+    </div>
+
+    <p data-l="en">Matching the joint distribution of four views would need a four-view bidirectional teacher, whose attention costs about four times that of two. Marginal DMD matches pairs instead. In each step the student rolls out up to four views with the same cached, sparse, few-step procedure it uses at inference. A random pair of its views, with their cameras, is scored by the frozen two-view teacher and by a critic, and the distribution-matching gradient on that pair updates the student. Because every student chunk sees all other views through the shared memory, matching pairs constrains most of the joint distribution.</p>
+    <p data-l="zh">要匹配四个视角的联合分布，就需要一个四视角的双向教师模型，它的注意力开销约是两视角的四倍。边缘分布匹配蒸馏（marginal DMD）改为匹配成对的视角：每一步，学生模型用和推理时相同的缓存、稀疏、少步数流程生成最多四个视角；随机挑出其中两个视角（连同相机），交给冻结的双视角教师和一个评判模型打分，这一对上的分布匹配梯度用来更新学生。由于学生的每个块都通过共享记忆看到其他所有视角，匹配成对的分布就约束了联合分布的大部分。</p>
+
+    <div class="callout key">
+      <div class="callout-label"><span data-l="en">Finding</span><span data-l="zh">结论</span></div>
+      <p data-l="en">Marginal DMD helps lockstep and view-time models alike, most of all in cross-view memory with three and four views. With it, view-time generation leads in cross-view memory at every number of views. At four views, even the view-time model distilled on two views alone keeps the players more synchronized than the lockstep model with marginal DMD (38.1 against 34.0).</p>
+      <p data-l="zh">边缘分布匹配蒸馏对 lockstep 和视角-时间模型都有帮助，三个和四个视角时的跨视角记忆提升最大。用上它之后，视角-时间生成在每种视角数下的跨视角记忆都最好。四个视角时，即使只用两个视角蒸馏的视角-时间模型，玩家之间的同步也好过用了边缘分布匹配蒸馏的 lockstep 模型（38.1 对 34.0）。</p>
+    </div>
+
+    <details class="fold">
+      <summary><span data-l="en">Schedule and real-time inference</span><span data-l="zh">训练配置与实时推理</span></summary>
+      <ul data-l="en">
+        <li><b>Schedule.</b> Stage 1: about 20K steps at learning rate 1 × 10⁻⁵, global batch 64. Stage 2: 8K steps at 2.5 × 10⁻⁵, batch 128. Stage 3: 600 selector-only steps, then 1K joint steps. Stage 4: 2K steps, student and critic at 2 × 10⁻⁶ and 4 × 10⁻⁷, 64 rollouts per batch, teacher guidance scale 3.</li>
+        <li><b>Gradients through memory.</b> Self-gradient forcing recomputes the cache writes of up to 48 frequently read history frames for each supervised chunk, keeping the step time under twice that without them.</li>
+        <li><b>Engine.</b> Attention heads and their caches are sharded across GPUs; frame scoring is fused with torch.compile; blocks replay as CUDA graphs; FlashAttention runs with split-KV; a lightweight decoder costs 0.25 dB of revisit PSNR.</li>
+        <li><b>Throughput on two B200 GPUs.</b> 63 FPS in total for four players on a 20-second rollout, including decoding, so 15.8 FPS per player; 84 FPS with one player, staying above 64 FPS through 60-second rollouts.</li>
+      </ul>
+      <ul data-l="zh">
+        <li><b>训练配置。</b>阶段 1：约 2 万步，学习率 1 × 10⁻⁵，全局批大小 64。阶段 2：8 千步，学习率 2.5 × 10⁻⁵，批大小 128。阶段 3：先单独训练选择器 600 步，再联合训练 1 千步。阶段 4：2 千步，学生和评判模型的学习率分别为 2 × 10⁻⁶ 和 4 × 10⁻⁷，每批 64 次生成，教师的引导系数为 3。</li>
+        <li><b>穿过记忆的梯度。</b>self-gradient forcing 为每个受监督的块重新计算最多 48 个常被读取的历史帧的缓存写入，使每步用时不到不回传这部分梯度时的两倍。</li>
+        <li><b>推理引擎。</b>注意力头及其缓存按张量并行切分到多张 GPU；用 torch.compile 融合帧打分；每个块用 CUDA Graph 回放；FlashAttention 采用 split-KV；轻量解码器让重访 PSNR 下降 0.25 dB。</li>
+        <li><b>两张 B200 上的吞吐。</b>四个玩家、20 秒生成时总计 63 FPS（含解码），即每个玩家 15.8 FPS；单个玩家 84 FPS，60 秒生成全程保持在 64 FPS 以上。</li>
+      </ul>
+    </details>
+
+    <!-- ============================================================ -->
+    <h2 id="data" data-toc="Data" data-toc-zh="数据"><span data-l="en">Synchronized video from real footage</span><span data-l="zh">从真实视频得到同步视频</span></h2>
+    <p data-l="en">Videos that record one dynamic event from several moving cameras at once are rare outside games and simulators, and the synchronized sets that exist are narrow, short and follow simple paths. Monocular videos with known cameras are abundant, but they only teach camera control and single-view exploration.</p>
+    <p data-l="zh">用多台移动相机同时记录同一个动态事件的视频，除了游戏和模拟器之外非常少见；现有的同步数据集场景单一、时长很短、相机路径简单。带已知相机的单目视频很多，但只能教会相机控制和单视角探索。</p>
+    <p data-l="en"><b>SyncOpenVid</b> turns real videos into synchronized groups. Each source video from OpenVid is lifted to a dynamic point cloud from per-frame depth, cameras and masks of moving regions. New camera paths are sampled that avoid collisions, stay co-visible with the source and move at bounded speed. Each path is rendered from the point cloud into a geometric guide, from which a 4D-guided re-rendering model synthesizes the new view on the source’s timeline. After filtering, this gives about 60K groups of 5 to 20 seconds, with 4.1 views on average.</p>
+    <p data-l="zh"><b>SyncOpenVid</b> 把真实视频变成同步的多视角组。对每段来自 OpenVid 的源视频，先用逐帧深度、相机和运动区域掩码重建出动态点云；再采样新的相机路径，要求不发生碰撞、与源视频保持共视、速度有上限。每条路径先从点云渲染成几何引导，再由一个 4D 引导的重渲染模型在源视频的时间线上合成新视角。筛选之后得到约 6 万组 5 到 20 秒的视频，平均每组 4.1 个视角。</p>
+    <p data-l="en"><b>SyncInfinigen</b> adds exact geometry and large viewpoint changes: procedural indoor and outdoor scenes with motion-captured people, watched by four cameras that orbit, explore and revisit.</p>
+    <p data-l="zh"><b>SyncInfinigen</b> 补上精确的几何和大幅的视角变化：程序化生成的室内外场景里有动作捕捉的人物，由四台相机环绕、探索和重访。</p>
+
+    <figure>
+      <div class="chart" data-chart="data" role="img" aria-label="Training data. Synchronized groups: SyncOpenVid about 60 thousand with 4.1 views each, MultiCamVideo 13.6 thousand with 10 views each, SyncInfinigen about 10 thousand with 3.7 views each. Single-view clips: OpenVid 44.3 thousand, DL3DV 43.0 thousand, SpatialVID 30.3 thousand, Unreal Engine 5 renders 29.3 thousand."></div>
+      <figcaption><span data-l="en"><b>Figure 5.</b> Training data. Synchronized sets count groups, with the average number of views per group; single-view sets count clips. Text-to-video samples that augment the single-view data are not shown.</span><span data-l="zh"><b>图 5.</b> 训练数据。同步数据集按组计数，括号里是每组的平均视角数；单视角数据集按片段计数。用于扩充单视角数据的文生视频样本没有画出。</span></figcaption>
+    </figure>
+
+    <h3><span data-l="en">Cameras in units of scene depth</span><span data-l="zh">以场景深度为单位的相机</span></h3>
+    <p data-l="en">Mixed datasets disagree on the scale of camera translation, and even metric units do not settle it: almost the same 0.3-meter step moves the image by 16 pixels in a close-up but by less than one pixel in an aerial shot. Image motion goes with translation divided by depth, so Synchro divides metric translation by the depth of the first frame, estimated from two monocular depth models. Translation is then measured in units of scene depth and can be given directly at inference, without tuning a motion scale for each scene.</p>
+    <p data-l="zh">混合数据集里相机平移的尺度各不相同，即使统一成米制也不够：几乎一样的 0.3 米位移，在特写镜头里让画面移动 16 个像素，在航拍镜头里却不到 1 个像素。画面运动与平移除以深度成正比，因此 Synchro 把米制平移再除以第一帧的深度（由两个单目深度模型估计）。这样平移就以场景深度为单位，推理时可以直接给定，不需要逐场景调运动尺度。</p>
+
+    <div class="callout key">
+      <div class="callout-label"><span data-l="en">Finding</span><span data-l="zh">结论</span></div>
+      <p data-l="en">Against depth-normalized translation, the spread of image motion shrinks from ×7.4 to ×3.0, and a model trained with it follows cameras more accurately (rotation error 2.01° against 2.18°, translation error 0.061 against 0.088). Open-domain synchronized data matter too: a teacher trained on SyncOpenVid instead of the rendered MultiCamVideo raises imaging quality from 0.609 to 0.625 and prompt–video similarity from 22.0 to 24.5.</p>
+      <p data-l="zh">换成按深度归一化的平移后，画面运动的离散程度从 ×7.4 降到 ×3.0，用它训练的模型相机跟随也更准（旋转误差 2.01° 对 2.18°，平移误差 0.061 对 0.088）。开放场景的同步数据同样重要：用 SyncOpenVid 而不是渲染的 MultiCamVideo 训练教师模型，画质从 0.609 提升到 0.625，提示词与视频的相似度从 22.0 提升到 24.5。</p>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="multiplayer" data-toc="Multiplayer" data-toc-zh="多人探索"><span data-l="en">Up to four players, one world</span><span data-l="zh">最多四个玩家，同一个世界</span></h2>
+    <p data-l="en">With players taking turns, the same model explores an open-domain scene with up to four views at once, from a single image or along a source video. The worlds keep moving, and every player sees the same events at the same time.</p>
+    <p data-l="zh">让玩家轮流生成，同一个模型就能从一张图像或沿着一段源视频，同时用最多四个视角探索开放场景。世界里的东西一直在动，而每个玩家在同一时刻看到的是同样的事件。</p>
+
+    <figure class="vfig" id="mp-fig">
+      <div class="fig-top">
+        <div class="seg" role="tablist" aria-label="Input">
+          <button type="button" role="tab" data-set="image" aria-selected="true"><span data-l="en">From an image</span><span data-l="zh">从一张图像</span></button>
+          <button type="button" role="tab" data-set="video" aria-selected="false"><span data-l="en">From a source video</span><span data-l="zh">从一段源视频</span></button>
+        </div>
+      </div>
+      <div class="vgrid g2 vsync" id="mp-grid"></div>
+      <div class="thumbs" id="mp-thumbs" role="group" aria-label="Examples"></div>
+      <div class="vbar"><span id="mp-note"></span><button type="button" class="chip-link small" data-vtoggle="mp-grid">Pause</button></div>
+      <figcaption><span data-l="en"><b>Figure 6.</b> Four players explore the world of one input image, or three players explore along a source video (top left). Each player follows its own camera path, and the videos play in sync. Select an example below; the thumbnails show the inputs. Clips are sped up; the timer in each frame shows real elapsed time, and the keys drawn are those held at that moment.</span><span data-l="zh"><b>图 6.</b> 四个玩家探索同一张输入图像的世界，或三个玩家沿着一段源视频（左上）探索。每个玩家沿各自的相机路径移动，几段视频同步播放。点击下方缩略图切换例子，缩略图就是输入。视频经过加速播放，画面里的计时器显示真实经过的时间，画出的按键是当时按住的键。</span></figcaption>
+    </figure>
+
+    <p data-l="en">On 124 two-player groups of 20 seconds, Synchro leads in synchronization, in memory within and across players, and in image quality (Table 2). It is compared with ConsistWorld, the closest released multiplayer model, and with the architectures of Solaris and γ-World re-implemented on the same backbone, data and distillation. All of them follow cameras with similar accuracy; they differ in what they remember.</p>
+    <p data-l="zh">在 124 组 20 秒的双人探索上，Synchro 在同步、玩家内与玩家间的记忆，以及画质上都领先（表 2）。对比对象是 ConsistWorld（已发布的最接近的多人模型），以及在同样的骨干网络、数据和蒸馏方法上复现的 Solaris 和 γ-World 架构。它们的相机跟随精度相近，差别在于记住了多少。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr class="grp"><th></th><th></th><th></th><th class="c" colspan="4"><span data-l="en">Memory</span><span data-l="zh">记忆</span></th><th class="c" colspan="2"><span data-l="en">Camera error ↓</span><span data-l="zh">相机误差 ↓</span></th></tr>
+          <tr><th><span data-l="en">Method</span><span data-l="zh">方法</span></th><th class="num"><span data-l="en">Quality ↑</span><span data-l="zh">画质 ↑</span></th><th class="num">Sync ↑</th><th class="num">PSNR ↑</th><th class="num">LPIPS ↓</th><th class="num"><span data-l="en">Same ↑</span><span data-l="zh">同视角 ↑</span></th><th class="num"><span data-l="en">Cross ↑</span><span data-l="zh">跨视角 ↑</span></th><th class="num"><span data-l="en">Rot.</span><span data-l="zh">旋转</span></th><th class="num"><span data-l="en">Trans.</span><span data-l="zh">平移</span></th></tr>
+        </thead>
+        <tbody>
+          <tr><td>ConsistWorld<sup>†</sup></td><td class="num">0.535</td><td class="num">30.7</td><td class="num">17.80</td><td class="num">0.235</td><td class="num">39.3</td><td class="num">31.2</td><td class="num">0.574</td><td class="num">1.839</td></tr>
+          <tr><td>Solaris<sup>*</sup></td><td class="num">0.668</td><td class="num">44.1</td><td class="num">16.12</td><td class="num">0.277</td><td class="num">50.8</td><td class="num">40.7</td><td class="num best">0.353</td><td class="num">0.714</td></tr>
+          <tr><td>γ-World<sup>*</sup></td><td class="num">0.675</td><td class="num">23.5</td><td class="num">16.44</td><td class="num">0.271</td><td class="num">51.8</td><td class="num">24.5</td><td class="num">0.363</td><td class="num best">0.670</td></tr>
+          <tr class="ours"><td>Synchro</td><td class="num">0.678</td><td class="num">45.3</td><td class="num">19.07</td><td class="num">0.168</td><td class="num">63.2</td><td class="num">50.4</td><td class="num">0.363</td><td class="num">0.686</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-cap" data-l="en"><b>Table 2.</b> Two-player exploration. Sync, Same and Cross count geometry-checked matched pixels (×10³): between the players at the same time, and between frames at least two seconds apart that look at the same region, within one player or across players. Camera error is relative pose error. *Re-implemented on Synchro’s backbone and data. †Generated at 416 × 240 and upsampled for scoring.</p>
+    <p class="table-cap" data-l="zh"><b>表 2.</b> 双人探索。Sync、同视角和跨视角三列是经过几何校验的匹配像素数（×10³）：分别在同一时刻的两个玩家之间，以及在相隔至少两秒、看向同一区域的帧之间（同一玩家内或跨玩家）统计。相机误差为相对位姿误差。*在 Synchro 的骨干网络和数据上复现。†以 416 × 240 生成，评测前上采样。</p>
+
+    <figure>
+      <div class="three-up">
+        <div><div class="panel-title"><span data-l="en">Synchronization</span><span data-l="zh">同步</span> <span class="panel-sub">×10³</span></div><div class="chart" data-chart="np-sync" role="img" aria-label="Synchronization with two, three and four players: Synchro 45.3, 45.8, 44.8; ConsistWorld 30.7, 29.2, 27.6."></div></div>
+        <div><div class="panel-title"><span data-l="en">Memory</span><span data-l="zh">记忆</span> <span class="panel-sub">PSNR</span></div><div class="chart" data-chart="np-mem" role="img" aria-label="Memory PSNR with two, three and four players: Synchro 19.07, 18.54, 18.30; ConsistWorld 17.80, 17.29, 16.74."></div></div>
+        <div><div class="panel-title"><span data-l="en">Cross-view memory</span><span data-l="zh">跨视角记忆</span> <span class="panel-sub">×10³</span></div><div class="chart" data-chart="np-cross" role="img" aria-label="Cross-view memory with two, three and four players: Synchro 50.4, 49.1, 49.2; ConsistWorld 31.2, 28.7, 26.2."></div></div>
+      </div>
+      <div class="legend"><span><i class="lg lg-ours"></i>Synchro</span><span><i class="lg lg-base"></i>ConsistWorld</span></div>
+      <figcaption><span data-l="en"><b>Figure 7.</b> The same groups generated with two, three and four players. Synchro stays nearly flat; ConsistWorld loses synchronization and memory with every added player. Matched pixels are averaged over all pairs of views.</span><span data-l="zh"><b>图 7.</b> 同一批例子分别用两个、三个和四个玩家生成。Synchro 几乎保持不变；ConsistWorld 每多一个玩家，同步和记忆都会下降。匹配像素数在所有视角对上取平均。</span></figcaption>
+    </figure>
+
+    <figure class="vfig" id="mpcmp-fig">
+      <div class="strip-rows vsync" id="mpcmp"></div>
+      <div class="vbar"><span></span><button type="button" class="chip-link small" data-vtoggle="mpcmp">Pause</button></div>
+      <figcaption><span data-l="en"><b>Figure 8.</b> Four players from the same image, cameras and caption, by Synchro and three baselines. Each row shows the four players side by side, and the rows play in sync. *Re-implemented on Synchro’s backbone and data.</span><span data-l="zh"><b>图 8.</b> 同一张图像、同样的相机和描述下，Synchro 与三个基线生成的四个玩家。每一行并排显示四个玩家，各行同步播放。*在 Synchro 的骨干网络和数据上复现。</span></figcaption>
+    </figure>
+
+    <div class="callout key">
+      <div class="callout-label"><span data-l="en">Finding</span><span data-l="zh">结论</span></div>
+      <p data-l="en">Solaris, which denoises the players in lockstep, keeps them almost as synchronized as Synchro but forgets more when they revisit a place. γ-World, which passes information between players through a few compressed hub tokens, is the weakest on every cross-view measure. Synchro keeps synchronization and memory nearly constant from two to four players.</p>
+      <p data-l="zh">Solaris 用 lockstep 方式一起去噪所有玩家，同步程度几乎和 Synchro 一样，但重访同一位置时忘得更多。γ-World 通过少量压缩的中枢 token 在玩家之间传递信息，在每个跨视角指标上都最弱。Synchro 从两个玩家到四个玩家，同步和记忆几乎不变。</p>
+    </div>
+
+    <!-- ============================================================ -->
+    <h2 id="source" data-toc="Source video" data-toc-zh="源视频"><span data-l="en">Around a source video</span><span data-l="zh">围绕一段源视频</span></h2>
+    <p data-l="en">Here a source video is cached as one complete view before generation, and new views move around it. Each new view leaves a region and comes back, so memory is measured on content the model generated itself, while synchronization is measured against the source.</p>
+    <p data-l="zh">这里，源视频在生成之前先作为一个完整视角缓存起来，新视角围绕它移动。每个新视角会离开某个区域再回来，所以记忆是在模型自己生成的内容上衡量的，同步则以源视频为参照。</p>
+
+    <figure class="vfig" id="src-fig">
+      <div class="vgrid g2 vsync" id="src-grid"></div>
+      <div class="thumbs n3" id="src-thumbs" role="group" aria-label="Examples"></div>
+      <div class="vbar"><span></span><button type="button" class="chip-link small" data-vtoggle="src-grid">Pause</button></div>
+      <figcaption><span data-l="en"><b>Figure 9.</b> A new camera path around a source video, by InSpatio-World 1.0 and 1.5 and by Synchro, with the same inputs, cameras and caption. Select an example below.</span><span data-l="zh"><b>图 9.</b> 围绕一段源视频的新相机路径，分别由 InSpatio-World 1.0、1.5 和 Synchro 生成，输入、相机和描述都相同。点击下方切换例子。</span></figcaption>
+    </figure>
+
+    <p data-l="en">Synchro is the most synchronized with the source and keeps revisited regions far more consistent than both versions of InSpatio-World, which re-render the source along the new path from point clouds and a window of recent frames. In sequential reshooting, where a source is reshot three times and each take sees the earlier ones, Synchro reproduces the first take at a shared pose with 31 to 37 dB, against 17 to 20 dB for a re-implemented PlenopticDreamer.</p>
+    <p data-l="zh">Synchro 与源视频最同步，重访区域的一致性也远好于两个版本的 InSpatio-World（它们借助点云和最近若干帧的窗口，沿新路径重渲染源视频）。在依次重拍任务中，源视频被重拍三次，每一次都能看到之前的几次；到了三次共享的位姿，Synchro 复现第一次重拍的 PSNR 为 31 到 37 dB，复现的 PlenopticDreamer 只有 17 到 20 dB。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th><span data-l="en">Method</span><span data-l="zh">方法</span></th><th class="num"><span data-l="en">Quality ↑</span><span data-l="zh">画质 ↑</span></th><th class="num">Sync ↑</th><th class="num">PSNR ↑</th><th class="num">LPIPS ↓</th><th class="num"><span data-l="en">Rot. ↓</span><span data-l="zh">旋转 ↓</span></th><th class="num"><span data-l="en">Trans. ↓</span><span data-l="zh">平移 ↓</span></th></tr>
+        </thead>
+        <tbody>
+          <tr class="grp"><th colspan="7"><span data-l="en">Source-video exploration · 100 cases</span><span data-l="zh">基于源视频的探索 · 100 例</span></th></tr>
+          <tr><td>InSpatio-World 1.0</td><td class="num">0.498</td><td class="num">21.8</td><td class="num">18.99</td><td class="num">0.337</td><td class="num">0.901</td><td class="num">1.397</td></tr>
+          <tr><td>InSpatio-World 1.5</td><td class="num best">0.531</td><td class="num">25.9</td><td class="num">21.36</td><td class="num">0.255</td><td class="num">0.788</td><td class="num">1.213</td></tr>
+          <tr class="ours"><td>Synchro</td><td class="num">0.521</td><td class="num">28.9</td><td class="num">22.04</td><td class="num">0.180</td><td class="num">0.595</td><td class="num">1.153</td></tr>
+          <tr class="grp"><th colspan="7"><span data-l="en">Sequential reshooting, three takes · 100 cases</span><span data-l="zh">依次重拍三次 · 100 例</span></th></tr>
+          <tr><td>PlenopticDreamer<sup>*</sup></td><td class="num best">0.523</td><td class="num">26.0</td><td class="num">20.30</td><td class="num">0.258</td><td class="num">0.460</td><td class="num">2.160</td></tr>
+          <tr class="ours"><td>Synchro</td><td class="num">0.519</td><td class="num">35.9</td><td class="num">34.00</td><td class="num">0.029</td><td class="num">0.433</td><td class="num">1.358</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-cap" data-l="en"><b>Table 3.</b> Sync counts matched pixels (×10³) to the source at the same time; between takes, it is 59.2 for Synchro and 31.1 for PlenopticDreamer. PSNR and LPIPS compare revisited poses, or a take with the earlier take at the same pose. *Re-implemented on a 1.3B backbone and trained on MultiCamVideo as in the original work, since its weights are not released.</p>
+    <p class="table-cap" data-l="zh"><b>表 3.</b> Sync 是与源视频同一时刻的匹配像素数（×10³）；各次重拍之间的同步，Synchro 为 59.2，PlenopticDreamer 为 31.1。PSNR 和 LPIPS 比较重访的位姿，或者在同一位姿下比较本次与之前的重拍。*由于权重未公开，按原文设定用 1.3B 骨干网络在 MultiCamVideo 上复现训练。</p>
+
+    <!-- ============================================================ -->
+    <h2 id="single" data-toc="Single player" data-toc-zh="单人探索"><span data-l="en">One player, long memory</span><span data-l="zh">一个玩家，长时记忆</span></h2>
+    <p data-l="en">Single-player exploration is the case of one view. Although Synchro is trained mostly on synchronized multi-view video, it does well here too. WorldMemBench measures how well people, objects and environments survive a revisit, whether events continue plausibly out of view, and how closely the camera follows its path. Against nine world models on its leaderboard, most of them 5B to 14B, Synchro ranks first or second on every static-memory metric.</p>
+    <p data-l="zh">单人探索就是只有一个视角的情况。虽然 Synchro 主要用同步的多视角视频训练，在这里同样表现很好。WorldMemBench 衡量重访时人物、物体和环境能否保持不变，事件在视野外能否合理延续，以及相机能否紧跟给定路径。与排行榜上的九个世界模型相比（大多是 50 亿到 140 亿参数），Synchro 在每项静态记忆指标上都排第一或第二。</p>
+
+    <figure>
+      <div class="chart" data-chart="wmb" role="img" aria-label="WorldMemBench, one row per metric with ten models as dots. Synchro ranks: human identity 2nd, human appearance 2nd, object appearance 1st, object geometry 1st, environment visibility 1st, environment depth 1st, environment reconstruction 1st, dynamic memory 5th, rotation error 1st, translation error 2nd."></div>
+      <div class="readout" id="wmb-readout" aria-live="polite"><b class="ro-k"></b><span class="ro-v"></span></div>
+      <figcaption><span data-l="en"><b>Figure 10.</b> WorldMemBench, one row per metric. Each dot is one of ten models; Synchro is blue, and the number on the right is its rank. Memory scores are higher-is-better. Camera errors are lower-is-better and are drawn with the best on the right. Hover a dot to see the model. Baseline memory and camera numbers are from the official leaderboard.</span><span data-l="zh"><b>图 10.</b> WorldMemBench，每行一个指标。每个点是十个模型之一，蓝色是 Synchro，右侧数字是它的排名。记忆分数越高越好；相机误差越低越好，画的时候把最好的放在右边。鼠标悬停在点上可查看对应模型。基线的记忆和相机数值来自官方排行榜。</span></figcaption>
+    </figure>
+
+    <details class="fold">
+      <summary><span data-l="en">Full WorldMemBench table</span><span data-l="zh">完整的 WorldMemBench 表格</span></summary>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr class="grp"><th></th><th></th><th class="c" colspan="2"><span data-l="en">Quality</span><span data-l="zh">画质</span></th><th class="c" colspan="7"><span data-l="en">Static memory</span><span data-l="zh">静态记忆</span></th><th></th><th class="c" colspan="2"><span data-l="en">Camera ↓</span><span data-l="zh">相机 ↓</span></th></tr>
+            <tr><th><span data-l="en">Model</span><span data-l="zh">模型</span></th><th class="num"><span data-l="en">Params</span><span data-l="zh">参数</span></th><th class="num">Img.</th><th class="num">Aes.</th><th class="num">Hum. ID</th><th class="num">Hum. App.</th><th class="num">Obj. App.</th><th class="num">Obj. Geo.</th><th class="num">Env. Vis.</th><th class="num">Env. Dep.</th><th class="num">Env. Rec.</th><th class="num">Dyn.</th><th class="num">Rot.</th><th class="num">Trans.</th></tr>
+          </thead>
+          <tbody id="wmb-body"></tbody>
+        </table>
+      </div>
+      <p class="table-cap" data-l="en">Quality is computed on the released videos of all models at Synchro’s resolution, 640 × 368. Params: the deployed real-time causal model. Best in each column in bold.</p>
+      <p class="table-cap" data-l="zh">画质是在所有模型公开的视频上、以 Synchro 的分辨率 640 × 368 计算的。参数量指实际部署的实时因果模型。每列最好的数值加粗。</p>
+    </details>
+
+    <p data-l="en">Its camera control is the most accurate overall: a rotation error of 0.224, about half that of the next best model, HY-WorldPlay (0.417). Dynamic memory, which asks an event to continue plausibly while it is out of view, sits in the middle of the ranking. A harder test of memory turns the camera 360° twice, so that every frame of the second lap has been generated once before at the same pose.</p>
+    <p data-l="zh">它的相机控制总体上最准：旋转误差 0.224，约为第二名 HY-WorldPlay（0.417）的一半。动态记忆要求事件在视野外合理延续，Synchro 在这一项排在中间。一个更严格的记忆测试是让相机转两整圈，这样第二圈的每一帧在同一位姿下都已经生成过一次。</p>
+
+    <figure class="vfig" id="rot-fig">
+      <div class="vgrid g4 tall-row vsync" id="rot-grid"></div>
+      <div class="vbar"><span></span><button type="button" class="chip-link small" data-vtoggle="rot-grid">Pause</button></div>
+      <figcaption><span data-l="en"><b>Figure 11.</b> Two full turns. In each video the top row is the first lap and the bottom row the second lap at the same headings; the number is the second lap’s PSNR against the first for this example.</span><span data-l="zh"><b>图 11.</b> 转两整圈。每段视频上面一行是第一圈，下面一行是第二圈在相同朝向的画面；数字是这个例子里第二圈相对第一圈的 PSNR。</span></figcaption>
+    </figure>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr class="grp"><th></th><th class="c" colspan="2"><span data-l="en">Overall</span><span data-l="zh">整体</span></th><th class="c" colspan="3"><span data-l="en">PSNR by third of the turn</span><span data-l="zh">每三分之一圈的 PSNR</span></th></tr>
+          <tr><th><span data-l="en">Method</span><span data-l="zh">方法</span></th><th class="num">PSNR ↑</th><th class="num">LPIPS ↓</th><th class="num">0–120°</th><th class="num">120–240°</th><th class="num">240–360°</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>LingBot-World v2</td><td class="num">9.76</td><td class="num">0.669</td><td class="num">9.79</td><td class="num">9.69</td><td class="num">9.79</td></tr>
+          <tr><td>HY-WorldPlay</td><td class="num">12.23</td><td class="num">0.572</td><td class="num">11.57</td><td class="num">12.13</td><td class="num">12.97</td></tr>
+          <tr><td>LOCI</td><td class="num">13.39</td><td class="num">0.454</td><td class="num">14.07</td><td class="num">11.99</td><td class="num">13.97</td></tr>
+          <tr class="ours"><td>Synchro</td><td class="num">16.32</td><td class="num">0.303</td><td class="num">18.25</td><td class="num">14.24</td><td class="num">16.24</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-cap" data-l="en"><b>Table 4.</b> Two full rotations on 30 scenes: every second-lap frame against the first-lap frame at the same pose.</p>
+    <p class="table-cap" data-l="zh"><b>表 4.</b> 30 个场景上转两整圈：第二圈的每一帧与第一圈同一位姿的帧比较。</p>
+
+    <h3><span data-l="en">A minute, from 20-second clips</span><span data-l="zh">用 20 秒的片段，生成一分钟</span></h3>
+    <p data-l="en">Trained on clips of at most 20 seconds, Synchro sustains 60-second rollouts without changing its positional encoding. Content seen early stays the same when the camera returns to it.</p>
+    <p data-l="zh">只用最长 20 秒的片段训练，Synchro 不改位置编码就能持续生成 60 秒。早先看到的内容，相机转回来时依然不变。</p>
+
+    <figure class="vfig" id="long-fig">
+      <div class="vgrid g1 vsync" id="long-grid"></div>
+      <div class="thumbs n3" id="long-thumbs" role="group" aria-label="Examples"></div>
+      <div class="vbar"><span></span><button type="button" class="chip-link small" data-vtoggle="long-grid">Pause</button></div>
+      <figcaption><span data-l="en"><b>Figure 12.</b> Single-player rollouts of 40 to 60 seconds from one image, shown sped up (up to 4×); the timer shows real elapsed time. Select an example below.</span><span data-l="zh"><b>图 12.</b> 从一张图像出发、长 40 到 60 秒的单人探索，加速播放（最高 4 倍），计时器显示真实经过的时间。点击下方切换例子。</span></figcaption>
+    </figure>
+
+    <!-- ============================================================ -->
+    <h2 id="why" data-toc="Why it works" data-toc-zh="为什么有效"><span data-l="en">Why view-time autoregression works</span><span data-l="zh">视角-时间自回归为什么有效</span></h2>
+    <p data-l="en">To isolate the formulation, the paper trains single-view, lockstep and view-time models on the same backbone and data, all with dense attention. The single-view model rolls each view out alone; the lockstep model advances and denoises all views together.</p>
+    <p data-l="zh">为了单独检验建模方式本身，论文在同样的骨干网络和数据上训练了单视角、lockstep 和视角-时间三种模型，全部使用稠密注意力。单视角模型把每个视角单独生成；lockstep 模型让所有视角一起前进、一起去噪。</p>
+    <p data-l="en">With one view, view-time training already helps: revisits come out 1.0 dB and full rotations 1.1 dB closer to the first visit than with single-view training. With two to four views, it leads in memory and cross-view memory at every number of views, and its margins in synchronization and cross-view memory grow with each added view, to 5.8K and 7.3K matched pixels at four.</p>
+    <p data-l="zh">只有一个视角时，视角-时间训练就已经有帮助：与单视角训练相比，重访结果与第一次访问的 PSNR 高 1.0 dB，转一整圈高 1.1 dB。两到四个视角时，它在每种视角数下的记忆和跨视角记忆都最好，而且同步和跨视角记忆的优势随视角数增加而扩大，四个视角时分别多出 5.8K 和 7.3K 个匹配像素。</p>
+
+    <figure>
+      <div class="two-up">
+        <div><div class="panel-title"><span data-l="en">Synchronization</span><span data-l="zh">同步</span> <span class="panel-sub">×10³</span></div><div class="chart" data-chart="ir-sync" role="img" aria-label="Synchronization with two, three and four views: view-time 45.6, 43.8, 39.8; lockstep 45.8, 40.5, 34.0."></div></div>
+        <div><div class="panel-title"><span data-l="en">Cross-view memory</span><span data-l="zh">跨视角记忆</span> <span class="panel-sub">×10³</span></div><div class="chart" data-chart="ir-cross" role="img" aria-label="Cross-view memory with two, three and four views: view-time 47.8, 40.2, 35.1; lockstep 44.4, 34.6, 27.8."></div></div>
+      </div>
+      <div class="legend"><span><i class="lg lg-ours"></i><span data-l="en">View-time</span><span data-l="zh">视角-时间</span></span><span><i class="lg lg-base"></i>Lockstep</span></div>
+      <figcaption><span data-l="en"><b>Figure 13.</b> Lockstep against view-time generation within the 20-second training range, with the same backbone, data and dense attention. Matched pixels in thousands.</span><span data-l="zh"><b>图 13.</b> 在 20 秒训练范围内比较 lockstep 与视角-时间生成，骨干网络、数据和稠密注意力都相同。单位为千个匹配像素。</span></figcaption>
+    </figure>
+
+    <h3><span data-l="en">Beyond the training range</span><span data-l="zh">超出训练范围</span></h3>
+    <p data-l="en">The advantage holds past 20 seconds. On a 40-second double rotation, the second lap of the view-time model matches the first at 14.22 dB, against 13.06 for single-view and 11.61 for lockstep generation. Over 60-second rollouts its memory stays nearly flat for revisits up to 40 seconds apart, twice the longest training clip, while both other models decline even at short delays. It also extrapolates in players: distilled on two views and run with four, it keeps 82% of its synchronization and 64% of its cross-view memory, against 66% and 27% for lockstep (the last chapter of Figure 1).</p>
+    <p data-l="zh">优势在 20 秒之后依然存在。在 40 秒、转两圈的测试中，视角-时间模型第二圈与第一圈的 PSNR 为 14.22 dB，单视角为 13.06，lockstep 为 11.61。在 60 秒的生成中，即使两次访问相隔 40 秒（最长训练片段的两倍），它的记忆也几乎不衰减，而另外两种模型在间隔很短时就开始下降。它在玩家数上同样能外推：只用两个视角蒸馏、用四个视角推理时，它保留了 82% 的同步和 64% 的跨视角记忆，lockstep 只有 66% 和 27%（见图 1 最后一章）。</p>
+
+    <h3><span data-l="en">What the model relies on</span><span data-l="zh">模型依赖的是什么</span></h3>
+    <p data-l="en">At the revisit of a 60-second rollout, the paper moves the temporal positions of all cached frames older than five seconds, leaving the first frame, the recent frames and the current chunk unchanged, and measures the revisit again.</p>
+    <p data-l="zh">在 60 秒生成的重访时刻，论文把所有超过五秒的缓存帧的时间位置挪开（第一帧、最近的帧和当前块保持不变），再测一次重访效果。</p>
+
+    <figure>
+      <div class="chart" data-chart="tshift" role="img" aria-label="Change in revisit PSNR. Shifted back 20 seconds: single-view minus 2.1, lockstep minus 0.9, view-time minus 0.2. Shifted back 40 seconds: minus 2.0, minus 0.7, 0.0. Permuted: minus 1.2, minus 0.6, plus 0.4."></div>
+      <div class="legend"><span><i class="lg" style="background:#9aa0a6"></i><span data-l="en">Single-view</span><span data-l="zh">单视角</span></span><span><i class="lg" style="background:#3c4043"></i>Lockstep</span><span><i class="lg lg-now"></i><span data-l="en">View-time</span><span data-l="zh">视角-时间</span></span></div>
+      <figcaption><span data-l="en"><b>Figure 14.</b> Change in revisit PSNR at 55 to 60 seconds when the time positions of distant memory are shifted 20 or 40 seconds into the past, or randomly permuted. View-time generation barely moves.</span><span data-l="zh"><b>图 14.</b> 把远处记忆的时间位置往过去挪 20 或 40 秒、或随机打乱之后，55 到 60 秒处重访 PSNR 的变化。视角-时间生成几乎不受影响。</span></figcaption>
+    </figure>
+
+    <p data-l="en">Both models put their attention in almost the same places: the current chunk receives 0.51 of it against 0.49, frames of the same region 0.23 against 0.22, recent frames 0.16 against 0.17. They differ in how much the result depends on when the retrieved frames happened.</p>
+    <p data-l="zh">两种模型的注意力几乎落在同样的地方：当前块分到 0.51 对 0.49，同一区域的帧 0.23 对 0.22，最近的帧 0.16 对 0.17。它们的区别在于，结果有多依赖检索到的帧发生在什么时候。</p>
+
+    <div class="callout note">
+      <div class="callout-label"><span data-l="en">Our hypothesis</span><span data-l="zh">我们的假设</span></div>
+      <p data-l="en">Training on many generation orders teaches the model to use cached context flexibly, instead of leaning on fixed temporal relationships or generation patterns. That would explain the stronger synchronization and consistency, and the extrapolation to longer rollouts and more players.</p>
+      <p data-l="zh">在多种生成顺序上训练，教会了模型灵活地使用缓存的上下文，而不是依赖固定的时间关系或生成模式。这可以解释为什么它同步更好、一致性更强，并且能外推到更长的生成和更多的玩家。</p>
+    </div>
+
+    <details class="fold">
+      <summary><span data-l="en">Where the selector looks</span><span data-l="zh">选择器在看哪里</span></summary>
+      <p data-l="en">On 60-second single-view revisits, the camera looks at a target at 8 seconds, wanders for about 50 seconds without seeing it, and returns at 58. For the revisit, the frames from 7.5 to 8 seconds are retrieved by every sparse layer in every rollout, and the first visit receives 23% of the attention, about twice all other history frames together. Removing the first visit from the sparse layers makes the revisit hallucinate a glass door in place of a sink and a window, and its PSNR drops from 15.6 to 13.6 dB.</p>
+      <p data-l="zh">在 60 秒的单视角重访测试中，相机在第 8 秒看向一个目标，之后游走约 50 秒都看不到它，在第 58 秒回到原位。重访时，7.5 到 8 秒的帧在每次生成中都被每个稀疏层选中，第一次访问分到 23% 的注意力，约是其他所有历史帧加起来的两倍。如果在稀疏层中去掉第一次访问，重访时会凭空生成一扇玻璃门，取代原来的水槽和窗户，PSNR 从 15.6 降到 13.6 dB。</p>
+      <p data-l="en">Across two players, a region seen by only one player can be recovered only from that player’s history. When each player turns to the other’s target, about 11 of the 24 frames each sparse layer selects come from the other player, almost all from its first look at that target, and the first-look frame itself is selected in 93% of cases.</p>
+      <p data-l="zh">在两个玩家的情况下，只被一个玩家看到过的区域，只能从那个玩家的历史中恢复。当每个玩家转向对方的目标时，每个稀疏层选出的 24 帧里约有 11 帧来自另一个玩家，几乎都来自对方第一次看向那个目标的时候；而那一帧本身在 93% 的情况下都会被选中。</p>
+    </details>
+
+    <!-- ============================================================ -->
+    <h2 id="apps" data-toc="Applications" data-toc-zh="应用"><span data-l="en">The same weights, more tasks</span><span data-l="zh">同一套权重，更多任务</span></h2>
+    <p data-l="en">Applications differ only in what is cached and which view comes next. None of them needs a task-specific module.</p>
+    <p data-l="zh">不同应用的区别只在于缓存了什么、下一个生成哪个视角，都不需要为任务专门加模块。</p>
+
+    <figure class="vfig" id="apps-fig">
+      <div class="fig-top">
+        <div class="seg" role="tablist" aria-label="Application">
+          <button type="button" role="tab" data-app="pano" aria-selected="true"><span data-l="en">Panorama</span><span data-l="zh">全景图</span></button>
+          <button type="button" role="tab" data-app="sparse" aria-selected="false"><span data-l="en">Sparse views</span><span data-l="zh">稀疏视角</span></button>
+          <button type="button" role="tab" data-app="person" aria-selected="false"><span data-l="en">First + third person</span><span data-l="zh">第一 + 第三人称</span></button>
+          <button type="button" role="tab" data-app="sight" aria-selected="false"><span data-l="en">Out of sight</span><span data-l="zh">视野之外</span></button>
+        </div>
+      </div>
+      <div id="apps-panel"></div>
+      <div class="vbar"><span></span><button type="button" class="chip-link small" data-vtoggle="apps-panel">Pause</button></div>
+      <figcaption><span data-l="en"><b>Figure 15.</b> Four more tasks with the same weights; select one above.</span><span data-l="zh"><b>图 15.</b> 同一套权重完成的另外四个任务，点击上方切换。</span></figcaption>
+    </figure>
+
+    <!-- ============================================================ -->
+    <h2 id="limits" data-toc="Limitations" data-toc-zh="局限"><span data-l="en">Limitations and next steps</span><span data-l="zh">局限与下一步</span></h2>
+    <div class="callout note">
+      <div class="callout-label"><span data-l="en">Limitations</span><span data-l="zh">局限</span></div>
+      <ul data-l="en">
+        <li>Cameras are the only interactive control so far. Keyboard actions and prompt or style changes during generation are natural next steps within the same framework.</li>
+        <li>The synchronized real-world data come from re-rendering models and inherit their failure modes; better multi-view recordings and game or synthetic data could improve consistency.</li>
+        <li>The cached memory grows linearly with the rollout length and the number of views.</li>
+        <li>All results use a 1.3B backbone and a modest training budget; larger backbones and longer training are unexplored.</li>
+      </ul>
+      <ul data-l="zh">
+        <li>目前唯一的交互控制是相机。键盘动作、生成过程中更换提示词或风格，都可以在同一框架下自然扩展。</li>
+        <li>真实场景的同步训练数据来自重渲染模型，也继承了它们的失败模式；更好的多视角实拍，以及游戏或合成数据，有望进一步提升一致性。</li>
+        <li>缓存的记忆随生成时长和视角数线性增长。</li>
+        <li>所有结果都基于 13 亿参数的骨干网络和有限的训练预算，更大的骨干网络和更长的训练尚未探索。</li>
+      </ul>
+    </div>
+    <p data-l="en">We hope that treating views as another axis of autoregression helps world models move from one observer to many.</p>
+    <p data-l="zh">我们希望，把视角当作自回归的另一个维度，能帮助世界模型从一个观察者走向多个观察者。</p>
+
+    <!-- ============================================================ -->
+    <h2 id="citation" data-toc="Citation" data-toc-zh="引用"><span data-l="en">Citation</span><span data-l="zh">引用</span></h2>
+    <div class="bibtex">
+      <button type="button" class="chip-link" data-copy="bib">Copy</button>
+<pre id="bib">@article{wang2026synchro,
+  title   = {Synchro: Learning a Unified Video World Model
+             with View-Time Autoregression},
+  author  = {Wang, Zun and Hong, Yicong and Ge, Chongjian and
+             Li, Jialu and Ji, Sihui and Huang, Yidong and
+             Tan, Hao and Zhou, Yang and Bansal, Mohit},
+  journal = {arXiv preprint arXiv:2612.04228},
+  year    = {2026}
+}</pre>
+    </div>
+    <p class="fine" data-l="en">Charts on this page are redrawn from the numbers reported in the paper. All videos are Synchro results and baselines from the project’s video set; most play faster than real time, and the timer in each video shows real elapsed time.</p>
+    <p class="fine" data-l="zh">本页图表均根据论文报告的数值重绘。所有视频都来自项目的视频集，包括 Synchro 的结果和基线；大多数视频加速播放，画面里的计时器显示真实经过的时间。</p>
+
+    <div class="ar-foot">
+      <span></span>
+      <a href="#main"><span data-l="en">Back to top ↑</span><span data-l="zh">回到顶部 ↑</span></a>
+    </div>
+
+  </div>
+</article>
+</main>
+
+<footer class="foot">
+  <div class="foot-inner">
+    <div>
+      <div class="foot-brand">Synchro</div>
+      <div class="foot-sub">UNC Chapel Hill · Adobe Research · Roblox</div>
+    </div>
+    <div class="foot-meta">© 2026</div>
+  </div>
+</footer>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged image" hidden>
+  <div class="lb-card">
+    <button type="button" class="lb-close" aria-label="Close"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <img alt="">
+    <div class="lb-foot"><button type="button" class="lb-nav lb-prev" aria-label="Previous">←</button><span class="lb-cap"></span><button type="button" class="lb-nav lb-next" aria-label="Next">→</button></div>
+  </div>
+</div>
+
+<script src="assets/js/tokenfield.js"></script>
+<script src="assets/js/synchro-lead.js"></script>
+<script src="assets/js/post.js"></script>
+</body>
+</html>
